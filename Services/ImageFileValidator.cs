@@ -1,4 +1,8 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using YMH219_ImageClassifier.Models;
 
 namespace YMH219_ImageClassifier.Services;
 
@@ -123,5 +127,89 @@ public static class ImageFileValidator
         using var ms = new MemoryStream(bytes);
         using var original = Image.FromStream(ms);
         return new Bitmap(original);
+    }
+
+    /// <summary>
+    /// Görüntüyü doğrular, 224x224 boyutuna yeniden ölçekler ve MobileNetV2 ONNX modeli için
+    /// ImageNet ortalaması/standart sapmasıyla normalize edilmiş NCHW (3x224x224) tensörüne dönüştürür.
+    /// </summary>
+    public static bool TryExtractImageNetTensor(string? path, out float[] tensor, out string error)
+    {
+        tensor = Array.Empty<float>();
+        if (!TryValidateAndReadBytes(path, out byte[] bytes, out error))
+        {
+            return false;
+        }
+
+        try
+        {
+            const int size = ImageInput.ImageSize;
+            const int planeSize = size * size;
+            const float meanR = 0.485f, meanG = 0.456f, meanB = 0.406f;
+            const float stdR = 0.229f, stdG = 0.224f, stdB = 0.225f;
+
+            using var ms = new MemoryStream(bytes);
+            using var source = Image.FromStream(ms);
+            using var resized = new Bitmap(size, size, PixelFormat.Format24bppRgb);
+
+            using (var g = Graphics.FromImage(resized))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                using var wrapMode = new ImageAttributes();
+                wrapMode.SetWrapMode(WrapMode.TileFlipXY);
+                g.DrawImage(
+                    source,
+                    new Rectangle(0, 0, size, size),
+                    0, 0, source.Width, source.Height,
+                    GraphicsUnit.Pixel,
+                    wrapMode);
+            }
+
+            var rect = new Rectangle(0, 0, size, size);
+            BitmapData bmpData = resized.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                int stride = bmpData.Stride;
+                byte[] pixels = new byte[stride * size];
+                Marshal.Copy(bmpData.Scan0, pixels, 0, pixels.Length);
+
+                float[] result = new float[ImageInput.TensorLength];
+                for (int y = 0; y < size; y++)
+                {
+                    int rowOffset = y * stride;
+                    int dstRow = y * size;
+                    for (int x = 0; x < size; x++)
+                    {
+                        int srcIdx = rowOffset + x * 3;
+                        // GDI+ 24bppRgb bellekte BGR sırasındadır
+                        float b = pixels[srcIdx] / 255f;
+                        float g = pixels[srcIdx + 1] / 255f;
+                        float r = pixels[srcIdx + 2] / 255f;
+
+                        int dstIdx = dstRow + x;
+                        result[dstIdx] = (r - meanR) / stdR;
+                        result[planeSize + dstIdx] = (g - meanG) / stdG;
+                        result[2 * planeSize + dstIdx] = (b - meanB) / stdB;
+                    }
+                }
+
+                tensor = result;
+                return true;
+            }
+            finally
+            {
+                resized.UnlockBits(bmpData);
+            }
+        }
+        catch (Exception ex)
+        {
+            error = $"Görüntü ön işleme hatası: {ex.Message}";
+            return false;
+        }
     }
 }

@@ -1,17 +1,20 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.ML;
 using Microsoft.ML.Data;
-using Microsoft.ML.Vision;
 using YMH219_ImageClassifier.Models;
 
 namespace YMH219_ImageClassifier.Services;
 
 /// <summary>
-/// ML.NET tabanlı görüntü sınıflandırma modelinin eğitimi, yüklenmesi, tekil ve toplu tahmin işlemlerini yönetir.
+/// ML.NET + ONNX MobileNetV2 tabanlı görüntü sınıflandırma modelinin eğitimi, yüklenmesi,
+/// tekil ve toplu tahmin işlemlerini yönetir.
 /// </summary>
 public sealed class ImageClassifierService : IDisposable
 {
+    private const string BackboneFileName = "mobilenetv2-12.onnx";
+
     private readonly MLContext _mlContext;
     private readonly DatasetLoader _datasetLoader;
     private readonly object _predictionLock = new();
@@ -41,13 +44,49 @@ public sealed class ImageClassifierService : IDisposable
     /// <summary>Yüklü modele ait eğitim/doğruluk raporu (varsa).</summary>
     public TrainingReport? CurrentReport => _currentReport;
 
-    /// <summary>Model yan bilgisini (model_info.json) kaydetmek için yardımcı dosya yolu üretir.</summary>
+    /// <summary>Model yan bilgisini (.info.json) kaydetmek için yardımcı dosya yolu üretir.</summary>
     public static string GetReportPath(string modelPath) =>
         Path.ChangeExtension(modelPath, ".info.json");
 
+    /// <summary>Önceden eğitilmiş MobileNetV2 ONNX özellik çıkarıcı dosyasını arar.</summary>
+    public static string ResolveOnnxBackbonePath(string? modelOutputPath = null)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(modelOutputPath))
+        {
+            string? modelDir = Path.GetDirectoryName(modelOutputPath);
+            if (!string.IsNullOrWhiteSpace(modelDir))
+            {
+                candidates.Add(Path.Combine(modelDir, BackboneFileName));
+            }
+        }
+
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "models", BackboneFileName));
+        candidates.Add(Path.Combine(Environment.CurrentDirectory, "models", BackboneFileName));
+
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int i = 0; i < 6 && dir is not null; i++)
+        {
+            candidates.Add(Path.Combine(dir.FullName, "models", BackboneFileName));
+            dir = dir.Parent;
+        }
+
+        foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (File.Exists(candidate) && new FileInfo(candidate).Length > 0)
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException(
+            $"MobileNetV2 temel ONNX dosyası ({BackboneFileName}) bulunamadı. " +
+            $"Dosyanın 'models/{BackboneFileName}' konumunda bulunduğundan emin olun.");
+    }
+
     /// <summary>
-    /// Etiketli görüntü veri seti üzerinde MobileNetV2 transfer öğrenme modeli eğitir,
-    /// doğrulama metriklerini hesaplar ve eğitilen modeli .zip olarak kaydeder.
+    /// Etiketli görüntü veri seti üzerinde MobileNetV2 (ONNX) + ML.NET LbfgsMaximumEntropy transfer öğrenme modeli eğitir,
+    /// doğrulama metriklerini hesaplar ve eğitilen modeli tek bir .zip dosyası olarak kaydeder.
     /// </summary>
     public TrainingReport Train(
         string datasetDirectory,
@@ -60,93 +99,119 @@ public sealed class ImageClassifierService : IDisposable
         _datasetLoader.ValidateForTraining(summary);
         cancellationToken.ThrowIfCancellationRequested();
 
-        progress?.Report($"{summary.CategoryCount} kategori, {summary.TotalValidImages} geçerli görüntü hazırlanıyor...");
+        string onnxPath = ResolveOnnxBackbonePath(modelOutputPath);
+        progress?.Report($"{summary.CategoryCount} kategori, {summary.TotalValidImages} görüntü ön işleniyor (224x224 ImageNet)...");
         var stopwatch = Stopwatch.StartNew();
 
         var inputs = new List<ImageInput>(summary.TotalValidImages);
-        foreach (DatasetSample sample in summary.Samples)
+        for (int i = 0; i < summary.Samples.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (ImageFileValidator.TryValidateAndReadBytes(sample.ImagePath, out byte[] bytes, out _))
+            DatasetSample sample = summary.Samples[i];
+
+            if (ImageFileValidator.TryExtractImageNetTensor(sample.ImagePath, out float[] tensor, out _))
             {
                 inputs.Add(new ImageInput
                 {
-                    Image = bytes,
+                    Input = tensor,
                     ImagePath = sample.ImagePath,
                     Label = sample.Label
                 });
             }
+
+            if ((i + 1) % 10 == 0 || i + 1 == summary.Samples.Count)
+            {
+                progress?.Report($"Görüntüler ön işleniyor: {i + 1}/{summary.Samples.Count}");
+            }
         }
 
-        IDataView fullData = _mlContext.Data.LoadFromEnumerable(inputs);
-        IDataView shuffledData = _mlContext.Data.ShuffleRows(fullData, seed: 42);
-
-        // Etiketleri anahtar (Key) türüne dönüştüren ön işleme adımı
-        var labelMappingEstimator = _mlContext.Transforms.Conversion
-            .MapValueToKey(outputColumnName: "LabelAsKey", inputColumnName: nameof(ImageInput.Label));
-
-        ITransformer labelMappingTransformer = labelMappingEstimator.Fit(shuffledData);
-        IDataView mappedData = labelMappingTransformer.Transform(shuffledData);
-
-        DataOperationsCatalog.TrainTestData split = _mlContext.Data.TrainTestSplit(
-            mappedData,
-            testFraction: 0.2,
-            samplingKeyColumnName: "LabelAsKey",
-            seed: 42);
-
-        IDataView trainSet = split.TrainSet;
-        IDataView validationSet = split.TestSet;
-
-        int trainCount = (int)_mlContext.Data.CreateEnumerable<ImageInput>(trainSet, reuseRowObject: false).Count();
-        int validationCount = Math.Max(0, inputs.Count - trainCount);
-
-        progress?.Report($"MobileNetV2 transfer öğrenme başlıyor ({trainCount} eğitim / {validationCount} doğrulama)...");
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var classifierOptions = new ImageClassificationTrainer.Options
+        if (inputs.Count < 4)
         {
-            FeatureColumnName = nameof(ImageInput.Image),
-            LabelColumnName = "LabelAsKey",
-            ValidationSet = validationSet,
-            Arch = ImageClassificationTrainer.Architecture.MobilenetV2,
-            Epoch = 25,
-            BatchSize = 10,
-            LearningRate = 0.01f,
-            ReuseTrainSetBottleneckCachedValues = false,
-            ReuseValidationSetBottleneckCachedValues = false,
-            MetricsCallback = metrics =>
+            throw new InvalidOperationException("Eğitim için yeterli sayıda geçerli görüntü işlenemedi.");
+        }
+
+        // Her sınıftan dengeli (stratified) %80 eğitim / %20 doğrulama ayrımı yap
+        var rng = new Random(42);
+        var trainInputs = new List<ImageInput>();
+        var valInputs = new List<ImageInput>();
+        foreach (var group in inputs.GroupBy(x => x.Label, StringComparer.OrdinalIgnoreCase))
+        {
+            var shuffledGroup = group.OrderBy(_ => rng.Next()).ToList();
+            int valCount = Math.Max(1, (int)Math.Round(shuffledGroup.Count * 0.2));
+            if (shuffledGroup.Count - valCount < 1)
             {
-                if (metrics.Train is not null)
-                {
-                    progress?.Report(
-                        $"Eğitim Epoch {metrics.Train.Epoch}: Doğruluk %{metrics.Train.Accuracy * 100:F1} · Kayıp {metrics.Train.CrossEntropy:F3}");
-                }
-                else if (metrics.Bottleneck is not null)
-                {
-                    progress?.Report(
-                        $"Özellik çıkarımı ({metrics.Bottleneck.DatasetUsed}): {metrics.Bottleneck.Index + 1} görüntü işlendi...");
-                }
+                valCount = Math.Max(0, shuffledGroup.Count - 1);
             }
+
+            valInputs.AddRange(shuffledGroup.Take(valCount));
+            trainInputs.AddRange(shuffledGroup.Skip(valCount));
+        }
+
+        // Eğitim ve doğrulama sıralarını karıştır
+        trainInputs = trainInputs.OrderBy(_ => rng.Next()).ToList();
+        valInputs = valInputs.OrderBy(_ => rng.Next()).ToList();
+
+        IDataView fullData = _mlContext.Data.LoadFromEnumerable(inputs);
+        IDataView trainRaw = _mlContext.Data.LoadFromEnumerable(trainInputs);
+        IDataView valRaw = _mlContext.Data.LoadFromEnumerable(valInputs);
+
+        // 1) Etiketleri sayısal anahtarlara dönüştür ve MobileNetV2 ONNX özellik çıkarıcısını hazırla
+        var shapeDict = new Dictionary<string, int[]>
+        {
+            ["input"] = new[] { 1, ImageInput.Channels, ImageInput.ImageSize, ImageInput.ImageSize },
+            ["output"] = new[] { 1, 1000 }
         };
 
-        var trainerPipeline = _mlContext.MulticlassClassification.Trainers
-            .ImageClassification(classifierOptions)
-            .Append(_mlContext.Transforms.Conversion.MapKeyToValue(
-                outputColumnName: nameof(ImagePrediction.PredictedLabel),
-                inputColumnName: "PredictedLabel"));
+        var featurePipeline = _mlContext.Transforms.Conversion
+            .MapValueToKey(outputColumnName: "LabelAsKey", inputColumnName: nameof(ImageInput.Label))
+            .Append(_mlContext.Transforms.ApplyOnnxModel(
+                outputColumnNames: new[] { "output" },
+                inputColumnNames: new[] { "input" },
+                modelFile: onnxPath,
+                shapeDictionary: shapeDict,
+                gpuDeviceId: null,
+                fallbackToCpu: true))
+            .Append(_mlContext.Transforms.Concatenate("Features", "output"));
 
-        ITransformer classifierTransformer = trainerPipeline.Fit(trainSet);
+        progress?.Report("MobileNetV2 (ONNX) ile görsel öznitelikler çıkarılıyor...");
+        cancellationToken.ThrowIfCancellationRequested();
+
+        ITransformer featureTransformer = featurePipeline.Fit(fullData);
+        IDataView trainSet = _mlContext.Data.Cache(featureTransformer.Transform(trainRaw));
+        IDataView validationSet = _mlContext.Data.Cache(featureTransformer.Transform(valRaw));
+
+        int trainCount = trainInputs.Count;
+        int validationCount = valInputs.Count;
+
+        progress?.Report($"Çok sınıflı sınıflandırıcı eğitiliyor ({trainCount} eğitim / {validationCount} doğrulama)...");
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var trainer = _mlContext.MulticlassClassification.Trainers
+            .LbfgsMaximumEntropy(
+                labelColumnName: "LabelAsKey",
+                featureColumnName: "Features",
+                l2Regularization: 0.5f,
+                l1Regularization: 0.05f);
+
+        ITransformer trainedClassifier = trainer.Fit(trainSet);
         cancellationToken.ThrowIfCancellationRequested();
 
         progress?.Report("Doğrulama kümesi üzerinde model değerlendiriliyor...");
-        IDataView validationPredictions = classifierTransformer.Transform(validationSet);
+        IDataView validationPredictions = trainedClassifier.Transform(validationSet);
         MulticlassClassificationMetrics evalMetrics = _mlContext.MulticlassClassification.Evaluate(
             validationPredictions,
             labelColumnName: "LabelAsKey",
             predictedLabelColumnName: "PredictedLabel");
 
-        // Ön işleme + sınıflandırıcıyı tek bir taşınabilir ML.NET modeli olarak birleştir
-        ITransformer fullModel = labelMappingTransformer.Append(classifierTransformer);
+        var labelToValue = _mlContext.Transforms.Conversion.MapKeyToValue(
+            outputColumnName: nameof(ImagePrediction.PredictedLabel),
+            inputColumnName: "PredictedLabel");
+        ITransformer keyToValueTransformer = labelToValue.Fit(validationPredictions);
+
+        // Öznitelik çıkarıcı (MobileNetV2 ONNX) + eğitilmiş sınıflandırıcı + etiket çözücüyü tek .zip modelinde birleştir
+        ITransformer fullModel = featureTransformer
+            .Append(trainedClassifier)
+            .Append(keyToValueTransformer);
 
         string? outputDir = Path.GetDirectoryName(modelOutputPath);
         if (!string.IsNullOrWhiteSpace(outputDir))
@@ -154,7 +219,7 @@ public sealed class ImageClassifierService : IDisposable
             Directory.CreateDirectory(outputDir);
         }
 
-        progress?.Report("Eğitilen model diske kaydediliyor...");
+        progress?.Report("Eğitilen model diske kaydediliyor (.zip)...");
         _mlContext.Model.Save(fullModel, fullData.Schema, modelOutputPath);
         stopwatch.Stop();
 
@@ -162,7 +227,7 @@ public sealed class ImageClassifierService : IDisposable
         {
             ModelPath = modelOutputPath,
             DatasetPath = datasetDirectory,
-            Architecture = "MobileNetV2 (ML.NET ImageClassification)",
+            Architecture = "MobileNetV2 (ONNX) + ML.NET LbfgsMaximumEntropy",
             Categories = summary.CategoryCounts.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList(),
             TotalImages = inputs.Count,
             TrainImageCount = trainCount,
@@ -172,7 +237,7 @@ public sealed class ImageClassifierService : IDisposable
             LogLoss = double.IsNaN(evalMetrics.LogLoss) || double.IsInfinity(evalMetrics.LogLoss) ? 0 : evalMetrics.LogLoss,
             TrainingDurationSeconds = Math.Round(stopwatch.Elapsed.TotalSeconds, 1),
             TrainedAt = DateTime.Now,
-            HardwareEnvironment = $"CPU ({Environment.ProcessorCount} mantıksal çekirdek)"
+            HardwareEnvironment = $"CPU ({RuntimeInformation.ProcessArchitecture}, {Environment.ProcessorCount} çekirdek)"
         };
 
         SaveReport(modelOutputPath, report);
@@ -250,14 +315,14 @@ public sealed class ImageClassifierService : IDisposable
                 "Yüklü bir model bulunmuyor. Lütfen önce bir model eğitin veya geçerli bir .zip model dosyası yükleyin.");
         }
 
-        if (!ImageFileValidator.TryValidateAndReadBytes(imagePath, out byte[] bytes, out string error))
+        if (!ImageFileValidator.TryExtractImageNetTensor(imagePath, out float[] tensor, out string error))
         {
             throw new InvalidDataException(error);
         }
 
         var input = new ImageInput
         {
-            Image = bytes,
+            Input = tensor,
             ImagePath = imagePath,
             Label = string.Empty
         };
@@ -362,7 +427,6 @@ public sealed class ImageClassifierService : IDisposable
                 : new List<ClassScore> { new(raw.PredictedLabel, 1.0) };
         }
 
-        // Skorlar olasılık dağılımı (toplam ~1) değilse softmax uygula
         double sum = rawScores.Sum(s => (double)s);
         bool looksLikeProbabilities = rawScores.All(s => s >= -0.001f && s <= 1.001f) && sum > 0.95 && sum < 1.05;
 
@@ -407,7 +471,6 @@ public sealed class ImageClassifierService : IDisposable
 
     private static IReadOnlyList<string> ExtractLabels(DataViewSchema outputSchema)
     {
-        // 1. Öncelik: Score sütununun SlotNames metadata'sı (Score dizisiyle birebir aynı sıradadır)
         DataViewSchema.Column? scoreCol = outputSchema.GetColumnOrNull(nameof(ImagePrediction.Score));
         if (scoreCol.HasValue && scoreCol.Value.HasSlotNames())
         {
@@ -420,7 +483,6 @@ public sealed class ImageClassifierService : IDisposable
             }
         }
 
-        // 2. Yedek: LabelAsKey sütununun KeyValues metadata'sı
         DataViewSchema.Column? keyCol = outputSchema.GetColumnOrNull("LabelAsKey");
         if (keyCol.HasValue && keyCol.Value.HasKeyValues())
         {
@@ -445,7 +507,6 @@ public sealed class ImageClassifierService : IDisposable
         }
         catch (IOException)
         {
-            // Yan bilgi dosyası yazılamazsa modelin kendisi yine de kullanılabilir.
         }
     }
 

@@ -6,19 +6,17 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <RollForward>LatestMajor</RollForward>
     <RootNamespace>YMH219_ImageClassifier</RootNamespace>
     <AssemblyName>YMH219-ImageClassifier</AssemblyName>
-    <!-- SciSharp.TensorFlow.Redist yerel TensorFlow kütüphanesi x64 mimarisi için yayımlanır.
-         x64 hedeflenince ARM64 Windows sistemlerde de x64 emülasyonuyla çalışır. -->
-    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- ML.NET çekirdek, görüntü işleme ve transfer öğrenme tabanlı sınıflandırma paketleri -->
+    <!-- ML.NET çekirdek, görüntü işleme ve ONNX MobileNetV2 transfer öğrenme paketleri (ARM64 + x64 yerel destek) -->
     <PackageReference Include="Microsoft.ML" Version="3.0.1" />
     <PackageReference Include="Microsoft.ML.ImageAnalytics" Version="3.0.1" />
-    <PackageReference Include="Microsoft.ML.Vision" Version="3.0.1" />
-    <PackageReference Include="SciSharp.TensorFlow.Redist" Version="2.3.1" />
+    <PackageReference Include="Microsoft.ML.OnnxTransformer" Version="3.0.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.19.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,7 +27,7 @@
     <None Update="test_samples\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="models\**\*">
+    <None Update="Models\*.zip;Models\*.json;Models\*.onnx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

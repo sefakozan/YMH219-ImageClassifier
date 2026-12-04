@@ -1,3 +1,4 @@
+#nullable enable
 using System.Drawing;
 
 namespace YMH219_ImageClassifier.UI;
@@ -198,8 +199,8 @@ partial class MainForm
 
         pnlModelInfo = new Panel
         {
-            Location = new Point(20, 466),
-            Size = new Size(216, 122),
+            Location = new Point(20, 462),
+            Size = new Size(216, 142),
             BackColor = Theme.Surface,
             Padding = new Padding(12)
         };
@@ -219,7 +220,7 @@ partial class MainForm
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = Theme.Muted,
             Location = new Point(12, 34),
-            Size = new Size(192, 40)
+            Size = new Size(192, 54)
         };
 
         lblDatasetInfo = new Label
@@ -227,8 +228,8 @@ partial class MainForm
             Text = "Veri seti taranıyor...",
             Font = new Font("Segoe UI", 8.3f),
             ForeColor = Theme.Sky,
-            Location = new Point(12, 78),
-            Size = new Size(192, 36)
+            Location = new Point(12, 92),
+            Size = new Size(192, 42)
         };
 
         pnlModelInfo.Controls.AddRange(new Control[] { lblModelState, lblModelDetails, lblDatasetInfo });
