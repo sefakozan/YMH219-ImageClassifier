@@ -1,0 +1,32 @@
+# Visual Studio / .NET derleme çıktıları
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.cache
+
+# IDE klasörleri
+.idea/
+.vscode/
+
+# Build & publish çıktıları
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+arm64/
+publish/
+*.dll
+*.exe
+*.pdb
+
+# Geçici dışa aktarma / test dosyaları
+exports/
+
+# İşletim sistemi dosyaları
+.DS_Store
+Thumbs.db
+desktop.ini
