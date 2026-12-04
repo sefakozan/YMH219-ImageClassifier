@@ -90,6 +90,9 @@ public sealed class ModernButton : Button
 /// <summary>Üst başlıklı, yuvarlatılmış köşeli koyu kart konteyneri.</summary>
 public sealed class CardPanel : Panel
 {
+    private static readonly System.Globalization.CultureInfo TurkishCulture =
+        System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+
     private string _title = string.Empty;
     private string _subtitle = string.Empty;
 
@@ -131,7 +134,7 @@ public sealed class CardPanel : Panel
 
         using var titleFont = new Font("Segoe UI Semibold", 8.5f);
         using var titleBrush = new SolidBrush(Theme.Muted);
-        g.DrawString(_title.ToUpperInvariant(), titleFont, titleBrush, 16, 14);
+        g.DrawString(_title.ToUpper(TurkishCulture), titleFont, titleBrush, 16, 14);
 
         if (!string.IsNullOrWhiteSpace(_subtitle))
         {

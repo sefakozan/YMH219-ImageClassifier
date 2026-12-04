@@ -117,7 +117,7 @@ partial class MainForm
         lblBrand = new Label
         {
             Text = "VisionML",
-            Font = new Font("Segoe UI Bold", 19f),
+            Font = new Font("Segoe UI", 19f, FontStyle.Bold),
             ForeColor = Theme.Text,
             Location = new Point(20, 18),
             AutoSize = true

@@ -21,7 +21,7 @@ Uygulama, **MobileNetV2 (ONNX)** derin öğrenme modeli ile görsel öznitelik �
 - **Tekil Görüntü Seçme ve Önizleme:** `OpenFileDialog` veya doğrudan pencereye **sürükle-bırak (Drag & Drop)** ile `.jpg`, `.jpeg`, `.png`, `.bmp`, `.gif` dosyalarını kilit oluşturmadan (`MemoryStream`) yükler ve önizler.
 - **Gerçek Zamanlı ML.NET Sınıflandırma:** En yüksek olasılıklı kategori, dairesel **güven skoru göstergesi (`ConfidenceGauge`)**, milisaniye cinsinden çıkarım süresi ve **tüm sınıfların güven dağılımı (`ClassScoreBarList`)** eş zamanlı görüntülenir.
 - **Uygulama İçi Model Eğitimi:** Seçilen veri seti klasörü üzerinden sınıf dengeli (*stratified*) `%80 eğitim / %20 doğrulama` ayrımı ile yeni ML.NET modeli eğitilir, metrikler raporlanır ve tek dosya `.zip` olarak kaydedilir.
-- **Hazır Model Yükleme (`.zip`):** Önceden eğitilmiş `models/image_classifier.zip` modeli başlangıçta otomatik yüklenir; istenirse arayüzden farklı bir `.zip` model dosyası da seçilebilir.
+- **Hazır Model Yükleme (`.zip`):** Önceden eğitilmiş `Models/image_classifier.zip` modeli başlangıçta otomatik yüklenir; istenirse arayüzden farklı bir `.zip` model dosyası da seçilebilir.
 - **Klasörü Toplu Tahmin Et:** Bir klasördeki tüm görüntüleri asenkron olarak analiz eder, ilerleme çubuğu ve iptal (`CancellationToken`) desteği sunar. Geçmiş tablosundaki herhangi bir satıra tıklandığında ilgili görüntü ve tüm sınıf skorları yeniden incelenebilir.
 - **Sonuçları Dışa Aktarma:** Tahmin geçmişini Türkçe karakter uyumlu **UTF-8 BOM `.csv`** veya özet **`.txt` raporu** olarak kaydeder.
 - **Sağlam Hata Yönetimi:** Bozuk/okunamayan görüntüler, desteklenmeyen dosya uzantıları, eksik/geçersiz `.zip` modelleri ve yetersiz veri setleri kullanıcı dostu Türkçe mesajlarla yönetilir; uygulama çökmez.
@@ -63,7 +63,7 @@ Proje, 4 farklı ulaşım kategorisinden oluşan toplam **112 gerçek fotoğraf*
 | **LogLoss** | `0,371` |
 | **Eğitim Süresi** | `2,7 saniye` (CPU) |
 | **Ortalama Tekil Tahmin Süresi** | `~19 ms` |
-| **Eğitilmiş Model Boyutu** | `12 MB` (`models/image_classifier.zip`) |
+| **Eğitilmiş Model Boyutu** | `12 MB` (`Models/image_classifier.zip`) |
 
 ---
 
@@ -115,7 +115,7 @@ dotnet build
 dotnet run
 ```
 
-> Uygulama açıldığında `models/image_classifier.zip` dosyasını otomatik olarak yükler ve doğrudan tahmin yapmaya hazır hale gelir.
+> Uygulama açıldığında `Models/image_classifier.zip` dosyasını otomatik olarak yükler ve doğrudan tahmin yapmaya hazır hale gelir.
 
 ---
 
@@ -129,7 +129,7 @@ dotnet run
    - Tüm görüntüler analiz edilerek **Tahmin Geçmişi ve Toplu Analiz Sonuçları** tablosuna eklenir. Herhangi bir satıra tıklayarak o görüntünün önizlemesini ve skor dağılımını inceleyebilirsiniz.
 3. **Modeli Yeniden Eğitme:**
    - İsterseniz **Veri Seti Klasörü** butonu ile kendi kategorilerinizi içeren bir klasör seçin (her alt klasör bir kategori adıdır, en az 2 kategori ve kategori başına en az 2 görüntü gereklidir).
-   - **Modeli Eğit** butonuna tıklayarak yeni ML.NET modelini eğitin; eğitim sonunda yeni model otomatik olarak `models/image_classifier.zip` konumuna kaydedilir ve aktif edilir.
+   - **Modeli Eğit** butonuna tıklayarak yeni ML.NET modelini eğitin; eğitim sonunda yeni model otomatik olarak `Models/image_classifier.zip` konumuna kaydedilir ve aktif edilir.
 4. **Sonuçları Kaydetme:**
    - **Sonuçları Kaydet** butonuna tıklayarak tablodaki tüm tahmin kayıtlarını `.csv` veya `.txt` biçiminde dışa aktarın.
 
