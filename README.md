@@ -1,6 +1,6 @@
-# YMH219 · VisionML — ML.NET ile Görüntü Sınıflandırma
+# VisionML — ML.NET ile Görüntü Sınıflandırma
 
-**YMH 219 — Nesne Tabanlı Programlama** dersi kapsamında **C# (.NET 8 Windows Forms)** ve **ML.NET** kullanılarak geliştirilmiş modern, modüler masaüstü görüntü sınıflandırma uygulamasıdır.
+**Nesne Tabanlı Programlama** dersi kapsamında **C# (.NET 8 Windows Forms)** ve **ML.NET** kullanılarak geliştirilmiş modern, modüler masaüstü görüntü sınıflandırma uygulamasıdır.
 
 Uygulama, **MobileNetV2 (ONNX)** derin öğrenme modeli ile görsel öznitelik çıkarımı (transfer öğrenme) yapar ve **ML.NET `LbfgsMaximumEntropy`** çok sınıflı sınıflandırıcısı ile seçilen görüntüleri **Araba**, **Bisiklet**, **Gemi** ve **Tren** kategorilerine ayırır.
 
@@ -141,3 +141,10 @@ dotnet run
 - **Model Yüklü Değil veya Geçersiz `.zip`:** Model bulunamadığında uygulama tahmin butonlarını güvenli biçimde yönetir ve kullanıcıyı **Modeli Eğit** veya **Model Yükle (.zip)** adımlarına yönlendirir; geçersiz `.zip` seçildiğinde mevcut çalışan model korunur.
 - **Yetersiz Veri Seti:** Eğitim öncesi kategori ve geçerli görüntü sayısı denetlenir; eksik koşulda açıklayıcı uyarı gösterilir.
 - **İşlem İptali:** Uzun sürebilecek eğitim veya toplu tahmin işlemleri alt çubuktaki **İptal** butonu ile güvenli biçimde durdurulabilir.
+
+---
+
+## Öğrenci Bilgileri
+
+- **Ad Soyad:** Muhammet Sefa Kozan
+- **Öğrenci No:** 250541057
